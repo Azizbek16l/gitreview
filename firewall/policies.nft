@@ -1,0 +1,23 @@
+#
+# /etc/nftables.d/policies.nft
+# DMZ'da ochilgan servislar ro'yxati (DNAT targetlari).
+#
+
+table inet ngfw {
+    # DMZ ichki IP'lar (DNAT maqsad adreslari)
+    set dmz_hosts {
+        type ipv4_addr
+        elements = { 10.10.20.10, 10.10.20.11 }
+    }
+
+    # DMZ'da ochiq tashqi TCP portlar
+    set dmz_allowed_tcp {
+        type inet_service
+        elements = { 80, 443, 8443 }
+    }
+
+    set dmz_allowed_udp {
+        type inet_service
+        elements = { }
+    }
+}

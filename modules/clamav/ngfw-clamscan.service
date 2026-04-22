@@ -1,0 +1,16 @@
+[Unit]
+Description=NGFW ClamAV scanner for Suricata-extracted files
+After=suricata.service clamav-daemon.service
+Requires=clamav-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ngfw-clamscan
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=5
+
+[Install]
+WantedBy=multi-user.target

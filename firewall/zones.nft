@@ -1,0 +1,41 @@
+#
+# /etc/nftables.d/zones.nft
+# Zone -> interfeys xaritasi. O'zingizning muhitga moslashtiring.
+#
+# Hyper-V misoli:  eth0 = WAN (External vSwitch),
+#                  eth1 = LAN (Internal vSwitch),
+#                  eth2 = DMZ,  eth3 = MGMT
+# VMware  misoli:  ens160 (VM Network) = WAN,
+#                  ens192 = LAN,  ens224 = DMZ,  ens256 = MGMT
+#
+
+table inet ngfw {
+    # Interfeys to'plamlari
+    set wan_ifaces   { type ifname; elements = { "eth0" } }
+    set lan_ifaces   { type ifname; elements = { "eth1", "br-lan" } }
+    set dmz_ifaces   { type ifname; elements = { "eth2" } }
+    set mgmt_ifaces  { type ifname; elements = { "eth3" } }
+    set guest_ifaces { type ifname; elements = { "eth1.100" } }   # VLAN 100
+
+    # Subnet to'plamlari (SNAT/masquerade uchun)
+    set lan_nets {
+        type ipv4_addr
+        flags interval
+        elements = { 10.10.10.0/24 }
+    }
+    set dmz_nets {
+        type ipv4_addr
+        flags interval
+        elements = { 10.10.20.0/24 }
+    }
+    set guest_nets {
+        type ipv4_addr
+        flags interval
+        elements = { 10.10.30.0/24 }
+    }
+    set mgmt_nets {
+        type ipv4_addr
+        flags interval
+        elements = { 10.10.99.0/24 }
+    }
+}

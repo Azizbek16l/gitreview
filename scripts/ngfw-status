@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# NGFW holat ko'rsatkichi
+set -euo pipefail
+
+cyan()  { printf '\033[1;36m%s\033[0m\n' "$*"; }
+green() { printf '\033[1;32m%s\033[0m' "$*"; }
+red()   { printf '\033[1;31m%s\033[0m' "$*"; }
+gray()  { printf '\033[0;37m%s\033[0m' "$*"; }
+
+section() { printf '\n\033[1;37m>> %s\033[0m\n' "$*"; }
+
+status_of() {
+    local svc="$1"
+    if systemctl is-active --quiet "$svc"; then
+        green "  [✓] ${svc}"
+    else
+        red   "  [✗] ${svc}"
+    fi
+    gray "  $(systemctl show -p ActiveState,SubState --value "$svc" | paste -sd ' ' -)"
+    echo
+}
+
+cyan "╔══════════════════════════════════════════════════════════╗"
+cyan "║                  NGFW Status Report                      ║"
+cyan "╚══════════════════════════════════════════════════════════╝"
+
+section "Services"
+status_of ngfw-firewall.service
+status_of ngfw-ips.service
+status_of ngfw-update.timer
+status_of nftables.service
+
+section "Counters (top 10)"
+nft -a list ruleset 2>/dev/null \
+    | awk '/counter packets/ {print}' \
+    | sort -k4 -nr \
+    | head -10 \
+    || echo "  (nftables empty)"
+
+section "Blacklist (current size)"
+bl4=$(nft list set inet ngfw blacklist4 2>/dev/null \
+      | grep -c '^\s\+[0-9]' || true)
+echo "  IPv4 blocked: ${bl4:-0}"
+
+section "Suricata stats (last)"
+if [[ -f /var/log/suricata/stats.log ]]; then
+    tail -20 /var/log/suricata/stats.log \
+      | awk '/(decoder\.pkts|detect\.alert|flow\.memuse|tcp\.sessions)/ {print "  " $0}'
+else
+    echo "  (stats.log yo'q)"
+fi
+
+section "Last 5 alerts"
+if [[ -f /var/log/suricata/eve.json ]]; then
+    tail -200 /var/log/suricata/eve.json \
+      | jq -r 'select(.event_type=="alert")
+               | "  \(.timestamp) \(.src_ip)->\(.dest_ip) [\(.alert.signature_id)] \(.alert.signature)"' \
+      | tail -5
+fi
+
+section "Interface link/offload"
+for i in $(ls /sys/class/net | grep -Ev '^(lo|docker)'); do
+    state=$(cat /sys/class/net/"$i"/operstate 2>/dev/null || echo ?)
+    printf "  %-10s %s\n" "$i" "$state"
+done
+echo

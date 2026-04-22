@@ -25,7 +25,10 @@ aniqlash) himoyasi bilan jihozlangan.
 
 ```bash
 sudo ./install/install.sh
-sudo systemctl enable --now nftables suricata suricata-update.timer
+sudo cp netplan/01-ngfw-hyperv.yaml /etc/netplan/01-ngfw.yaml   # yoki vmware
+sudo chmod 0600 /etc/netplan/01-ngfw.yaml && sudo netplan apply
+sudo systemctl start ngfw-firewall ngfw-ips
+sudo ngfw-status
 ```
 
 ## Tarkib
@@ -33,14 +36,25 @@ sudo systemctl enable --now nftables suricata suricata-update.timer
 | Yo'l | Tavsif |
 |------|--------|
 | `install/install.sh` | Paketlarni o'rnatish, kernel sozlash, service enable |
-| `firewall/nftables.conf` | nftables ruleset (WAN/LAN/DMZ/MGMT zonalari) |
-| `suricata/suricata.yaml` | Suricata asosiy konfiguratsiyasi (NFQUEUE / IPS) |
-| `suricata/rules/dlp.rules` | DLP qoidalari (PAN, PII, secrets) |
-| `suricata/rules/local.rules` | Qo'shimcha IPS qoidalari |
-| `netplan/01-ngfw.yaml` | Hyper-V / VMware uchun bridge + VLAN konfiguratsiyasi |
-| `systemd/*.service` | IPS boot-order va NFQUEUE boshqaruvi |
-| `scripts/` | Backup, policy reload, log analiz yordamchi skriptlari |
-| `docs/DEPLOY.md` | To'liq o'rnatish va diagnostika qo'llanmasi |
+| `install/sysctl-ngfw.conf` | Forwarding, anti-spoof, conntrack tuning |
+| `install/nic-tune.sh` | hv_netvsc / vmxnet3 offload disable (IPS inline) |
+| `firewall/nftables.conf` | nftables asosiy ruleset (zone-based) |
+| `firewall/zones.nft` | Interfeys -> zona xaritasi (site-specific) |
+| `firewall/policies.nft` | DMZ host/port ro'yxatlari |
+| `firewall/geoip-update.sh` | GeoIP set yangilash (ipdeny.com) |
+| `suricata/suricata.yaml` | Suricata konfiguratsiyasi (NFQUEUE IPS) |
+| `suricata/rules/dlp.rules` | DLP qoidalari (PAN, PII, secrets, private keys) |
+| `suricata/rules/local.rules` | L7 app filter, malware C2, web attacks |
+| `modules/clamav/` | Anti-malware fayl skaneri (ixtiyoriy) |
+| `modules/tls-bump/` | Squid TLS interception (ixtiyoriy) |
+| `modules/identity/` | RADIUS accounting + AD integratsiyasi (ixtiyoriy) |
+| `netplan/01-ngfw-hyperv.yaml` | Hyper-V uchun tarmoq konfiguratsiyasi |
+| `netplan/01-ngfw-vmware.yaml` | VMware uchun tarmoq konfiguratsiyasi |
+| `systemd/*.service` | NGFW servis unitlari (firewall, IPS, update, NIC tune) |
+| `scripts/ngfw-*` | Status, reload, block/unblock, backup, top-alerts |
+| `docs/DEPLOY.md` | O'rnatish va diagnostika qo'llanmasi |
+| `docs/ARCHITECTURE.md` | Topologiya va data-plane oqimi |
+| `docs/THREAT-MODEL.md` | Himoya qatlamlari va cheklashlar |
 
 ## Tizim talablari
 

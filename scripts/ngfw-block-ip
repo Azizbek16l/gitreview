@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Ma'lum IP'ni qora ro'yxatga qo'shish
+# Foydalanish: ngfw-block-ip <IP> [timeout=24h]
+set -euo pipefail
+
+IP=${1:-}
+TTL=${2:-24h}
+
+[[ -z "$IP" ]] && { echo "Usage: $0 <ip> [ttl]"; exit 1; }
+
+# IPv4 yoki IPv6?
+if [[ "$IP" == *:* ]]; then
+    nft add element inet ngfw blacklist6 "{ $IP timeout $TTL }"
+else
+    nft add element inet ngfw blacklist4 "{ $IP timeout $TTL }"
+fi
+
+logger -t ngfw-block "manual block ${IP} ttl=${TTL}"
+echo "Blocked ${IP} for ${TTL}"

@@ -1,0 +1,19 @@
+[Unit]
+Description=NGFW — nftables ruleset loader
+Documentation=file:///usr/share/doc/ngfw/DEPLOY.md
+Before=network-pre.target
+Wants=network-pre.target
+DefaultDependencies=no
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.conf
+ExecReload=/usr/sbin/nft -f /etc/nftables.conf
+ExecStop=/usr/sbin/nft flush ruleset
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=NGFW — Suricata rules + GeoIP yangilash
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/suricata-update --no-test --quiet
+ExecStart=/usr/local/sbin/ngfw-geoip-update UZ RU KZ
+ExecStartPost=/bin/systemctl reload ngfw-ips.service
+Nice=15

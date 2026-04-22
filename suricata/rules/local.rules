@@ -1,0 +1,103 @@
+# NGFW lokal qoidalari — application filtering, malware C2, L7 siyosat
+# SID diapazoni: 8000000-8999999
+
+# ============================================================================
+# 1. APPLICATION AWARENESS — faqat SNI/Host bo'yicha bloklash
+# ============================================================================
+# Bu "app-id" sintaksisining soddalashtirilgan ekvivalenti:
+# domen ro'yxatini http.host va tls.sni bo'yicha tekshiramiz.
+
+# Ish joyida bloklangan social media (namuna — siyosatga ko'ra yoqing)
+#drop tls any any -> $EXTERNAL_NET any (msg:"APP: TikTok blocked"; \
+#    flow:established,to_server; tls.sni; \
+#    pcre:"/(?:^|\.)(?:tiktok\.com|tiktokcdn\.com|musical\.ly)$/i"; \
+#    classtype:policy-violation; sid:8000001; rev:1;)
+
+# BitTorrent tracker portlari (nftables'da ham bloklangan, qo'shimcha qatlam)
+drop tcp $HOME_NET any -> $EXTERNAL_NET [6881:6889,6969] (msg:"APP: BitTorrent tracker"; \
+    flow:established,to_server; \
+    classtype:policy-violation; sid:8000010; rev:1;)
+
+drop udp $HOME_NET any -> $EXTERNAL_NET [6881:6889,6969] (msg:"APP: BitTorrent UDP tracker"; \
+    classtype:policy-violation; sid:8000011; rev:1;)
+
+# TOR — konsensus katalogi (directory authorities)
+drop tls any any -> $EXTERNAL_NET any (msg:"APP: TOR .onion Directory pattern"; \
+    flow:established,to_server; tls.sni; \
+    pcre:"/\.onion$/i"; \
+    classtype:policy-violation; sid:8000020; rev:1;)
+
+# Kripto-miner stratum protokol
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"APP: Stratum mining protocol"; \
+    flow:established,to_server; \
+    content:"\"method\":\"mining."; \
+    classtype:malware-cnc; sid:8000030; rev:1;)
+
+# ============================================================================
+# 2. MALWARE C2 signature'lari
+# ============================================================================
+# Cobalt Strike default HTTP beacon (URL pattern)
+alert http any any -> $EXTERNAL_NET any (msg:"MALWARE: Cobalt Strike default beacon URI"; \
+    flow:established,to_server; http.uri; \
+    pcre:"/^\/[a-zA-Z0-9]{4}$/"; http.user_agent; \
+    content:"Mozilla/5.0 (compatible; MSIE"; \
+    classtype:malware-cnc; sid:8000100; rev:1;)
+
+# PowerShell Empire User-Agent
+alert http any any -> $EXTERNAL_NET any (msg:"MALWARE: Empire PowerShell UA"; \
+    flow:established,to_server; http.user_agent; \
+    content:"Mozilla/5.0 (Windows NT 6.1; WOW64; Trident/7.0; rv:11.0) like Gecko"; \
+    content:"Accept-Encoding|3a 20|identity|0d 0a|"; http.header; \
+    classtype:malware-cnc; sid:8000101; rev:1;)
+
+# DNS tunneling — juda uzun subdomain
+alert dns any any -> any any (msg:"SUSPICIOUS: DNS tunneling — very long subdomain"; \
+    dns.query; \
+    pcre:"/^[a-zA-Z0-9]{50,}\./"; \
+    classtype:attempted-admin; sid:8000110; rev:1;)
+
+# ============================================================================
+# 3. BRUTE-FORCE
+# ============================================================================
+# SSH — protocol banner exchange spikes
+alert ssh any any -> $HOME_NET 22 (msg:"BRUTEFORCE: SSH connection burst"; \
+    flow:to_server; \
+    threshold:type threshold, track by_src, count 10, seconds 60; \
+    classtype:attempted-user; sid:8000200; rev:1;)
+
+# RDP brute-force
+alert tcp any any -> $HOME_NET 3389 (msg:"BRUTEFORCE: RDP connection burst"; \
+    flow:to_server,established; \
+    threshold:type threshold, track by_src, count 10, seconds 60; \
+    classtype:attempted-user; sid:8000201; rev:1;)
+
+# SMB brute
+alert smb any any -> $HOME_NET any (msg:"BRUTEFORCE: SMB auth burst"; \
+    flow:to_server,established; \
+    threshold:type threshold, track by_src, count 15, seconds 60; \
+    classtype:attempted-user; sid:8000202; rev:1;)
+
+# ============================================================================
+# 4. WEB ATTACK (DMZ'dagi web-serverni himoya)
+# ============================================================================
+alert http $EXTERNAL_NET any -> $HTTP_SERVERS any (msg:"WEB: SQLi UNION SELECT"; \
+    flow:established,to_server; http.uri; \
+    pcre:"/union[\s\/\*]+select/i"; \
+    classtype:web-application-attack; sid:8000300; rev:1;)
+
+alert http $EXTERNAL_NET any -> $HTTP_SERVERS any (msg:"WEB: Path traversal"; \
+    flow:established,to_server; http.uri; \
+    content:"../"; \
+    classtype:web-application-attack; sid:8000301; rev:1;)
+
+alert http $EXTERNAL_NET any -> $HTTP_SERVERS any (msg:"WEB: Log4Shell JNDI pattern"; \
+    flow:established,to_server; \
+    content:"${jndi:"; nocase; \
+    classtype:web-application-attack; sid:8000302; rev:1;)
+
+# ============================================================================
+# 5. EICAR test string (ClamAV bilan qo'sh kafolat)
+# ============================================================================
+drop tcp any any -> any any (msg:"TEST: EICAR virus signature"; \
+    content:"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"; \
+    classtype:trojan-activity; sid:8000400; rev:1;)

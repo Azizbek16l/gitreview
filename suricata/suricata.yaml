@@ -1,0 +1,399 @@
+%YAML 1.1
+---
+# Suricata IPS — NGFW konfiguratsiyasi
+# /etc/suricata/suricata.yaml
+#
+# Rejim: NFQUEUE inline (nftables "queue num 0-3" dan paketlarni oladi).
+# Alternativ: af-packet IPS rejimi (ikkita NIC orasida bridge).
+
+vars:
+  address-groups:
+    HOME_NET: "[10.10.10.0/24,10.10.20.0/24,10.10.30.0/24,10.10.99.0/24]"
+    EXTERNAL_NET: "!$HOME_NET"
+    HTTP_SERVERS: "[10.10.20.0/24]"
+    SMTP_SERVERS: "$HTTP_SERVERS"
+    SQL_SERVERS: "$HTTP_SERVERS"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DC_SERVERS: "$HOME_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+  port-groups:
+    HTTP_PORTS: "[80,8080,8000,8888]"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+    FILE_DATA_PORTS: "[$HTTP_PORTS,110,143]"
+    FTP_PORTS: 21
+    GENEVE_PORTS: 6081
+    VXLAN_PORTS: 4789
+    TEREDO_PORTS: 3544
+
+default-log-dir: /var/log/suricata/
+
+stats:
+  enabled: yes
+  interval: 10
+
+outputs:
+  - fast:
+      enabled: yes
+      filename: fast.log
+      append: yes
+
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      rotate-interval: day
+      community-id: yes
+      community-id-seed: 0
+      types:
+        - alert:
+            payload: yes
+            payload-printable: yes
+            packet: yes
+            http-body: yes
+            http-body-printable: yes
+            metadata: yes
+            tagged-packets: yes
+        - anomaly:
+            enabled: yes
+            types:
+              decode: yes
+              stream: yes
+              applayer: yes
+        - http:
+            extended: yes
+        - dns:
+            version: 2
+            formats: [detailed]
+        - tls:
+            extended: yes
+            custom: [subject, issuer, serial, fingerprint, sni, version, not_before, not_after, certificate, chain, ja3, ja3s]
+        - files:
+            force-magic: yes
+            force-hash: [sha256]
+        - smtp:
+            extended: yes
+        - ssh
+        - stats:
+            totals: yes
+            threads: no
+            deltas: no
+        - flow
+        - netflow
+        - dhcp:
+            enabled: yes
+            extended: yes
+
+  - stats:
+      enabled: yes
+      filename: stats.log
+      append: yes
+      totals: yes
+      threads: no
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: yes
+    - file:
+        enabled: yes
+        level: info
+        filename: /var/log/suricata/suricata.log
+    - syslog:
+        enabled: yes
+        facility: local5
+        format: "[%i] <%d> -- "
+
+# ---------- NFQUEUE (inline IPS) ----------
+nfq:
+  mode: accept
+  repeat-mark: 1
+  repeat-mask: 1
+  bypass-mark: 2
+  bypass-mask: 2
+  batchcount: 20
+  fail-open: yes          # Suricata yiqilsa, trafik blok bo'lmaydi
+
+# ---------- af-packet (ikkinchi variant: bridge rejimi) ----------
+af-packet:
+  - interface: eth1
+    threads: auto
+    defrag: yes
+    cluster-type: cluster_flow
+    cluster-id: 99
+    copy-mode: ips
+    copy-iface: eth0
+    use-mmap: yes
+    ring-size: 200000
+    buffer-size: 64535
+  - interface: eth0
+    threads: auto
+    cluster-id: 98
+    copy-mode: ips
+    copy-iface: eth1
+    defrag: yes
+
+app-layer:
+  protocols:
+    krb5:  { enabled: yes }
+    snmp:  { enabled: yes }
+    ikev2: { enabled: yes }
+    tls:
+      enabled: yes
+      detection-ports: { dp: 443 }
+      ja3-fingerprints: auto
+      encryption-handling: default
+    dcerpc: { enabled: yes }
+    ftp: { enabled: yes }
+    rdp: { enabled: yes }
+    ssh: { enabled: yes }
+    http2: { enabled: yes }
+    smtp:
+      enabled: yes
+      raw-extraction: no
+      mime:
+        decode-mime: yes
+        decode-base64: yes
+        decode-quoted-printable: yes
+        header-value-depth: 2000
+        extract-urls: yes
+        body-md5: no
+      inspected-tracker:
+        content-limit: 100000
+        content-inspect-min-size: 32768
+        content-inspect-window: 4096
+    imap: { enabled: detection-only }
+    smb:
+      enabled: yes
+      detection-ports: { dp: 139, 445 }
+    nfs: { enabled: yes }
+    tftp: { enabled: yes }
+    dns:
+      tcp: { enabled: yes, detection-ports: { dp: 53 } }
+      udp: { enabled: yes, detection-ports: { dp: 53 } }
+    http:
+      enabled: yes
+      libhtp:
+        default-config:
+          personality: IDS
+          request-body-limit: 100kb
+          response-body-limit: 100kb
+          request-body-minimal-inspect-size: 32kb
+          request-body-inspect-window: 4kb
+          response-body-minimal-inspect-size: 40kb
+          response-body-inspect-window: 16kb
+    modbus:
+      enabled: no
+    dnp3: { enabled: no }
+    enip: { enabled: no }
+    mqtt: { enabled: yes }
+    quic: { enabled: yes }
+    ntp: { enabled: yes }
+
+asn1-max-frames: 256
+
+coredump:
+  max-dump: unlimited
+
+host-mode: auto
+
+unix-command:
+  enabled: auto
+  filename: suricata-command.socket
+
+legacy:
+  uricontent: enabled
+
+engine-analysis:
+  rules-fast-pattern: yes
+  rules: yes
+
+pcre:
+  match-limit: 3500
+  match-limit-recursion: 1500
+
+host-os-policy:
+  windows: []
+  bsd: []
+  bsd-right: []
+  old-linux: []
+  linux: [10.10.10.0/24, 10.10.20.0/24]
+  old-solaris: []
+  solaris: []
+  hpux10: []
+  hpux11: []
+  irix: []
+  macos: []
+  vista: []
+  windows2k3: []
+
+defrag:
+  memcap: 32mb
+  hash-size: 65536
+  trackers: 65535
+  max-frags: 65535
+  prealloc: yes
+  timeout: 60
+
+flow:
+  memcap: 256mb
+  hash-size: 65536
+  prealloc: 10000
+  emergency-recovery: 30
+
+vlan:
+  use-for-tracking: true
+
+flow-timeouts:
+  default:
+    new: 30
+    established: 300
+    closed: 0
+    bypassed: 100
+    emergency-new: 10
+    emergency-established: 100
+    emergency-closed: 0
+    emergency-bypassed: 50
+  tcp:
+    new: 60
+    established: 600
+    closed: 60
+    bypassed: 100
+    emergency-new: 5
+    emergency-established: 100
+    emergency-closed: 10
+    emergency-bypassed: 50
+  udp:
+    new: 30
+    established: 300
+    bypassed: 100
+    emergency-new: 10
+    emergency-established: 100
+    emergency-bypassed: 50
+  icmp:
+    new: 30
+    established: 300
+    bypassed: 100
+    emergency-new: 10
+    emergency-established: 100
+    emergency-bypassed: 50
+
+stream:
+  memcap: 512mb
+  checksum-validation: yes
+  inline: auto
+  reassembly:
+    memcap: 1gb
+    depth: 1mb
+    toserver-chunk-size: 2560
+    toclient-chunk-size: 2560
+    randomize-chunk-size: yes
+
+host:
+  hash-size: 4096
+  prealloc: 1000
+  memcap: 32mb
+
+decoder:
+  teredo: { enabled: true, ports: $TEREDO_PORTS }
+  vxlan: { enabled: true, ports: $VXLAN_PORTS }
+  vntag: { enabled: false }
+  geneve: { enabled: true, ports: $GENEVE_PORTS }
+
+detect:
+  profile: medium
+  custom-values:
+    toclient-groups: 3
+    toserver-groups: 25
+  sgh-mpm-context: auto
+  inspection-recursion-limit: 3000
+  prefilter:
+    default: mpm
+  grouping:
+  profiling:
+    grouping:
+      dump-to-disk: false
+
+mpm-algo: auto
+spm-algo: auto
+
+threading:
+  set-cpu-affinity: no
+  cpu-affinity:
+    - management-cpu-set:
+        cpu: [ 0 ]
+    - receive-cpu-set:
+        cpu: [ 0 ]
+    - worker-cpu-set:
+        cpu: [ "all" ]
+        mode: "exclusive"
+        prio:
+          low: [ 0 ]
+          medium: [ "1-2" ]
+          high: [ 3 ]
+          default: "medium"
+  detect-thread-ratio: 1.0
+
+luajit:
+  states: 128
+
+profiling:
+  rules:
+    enabled: no
+    filename: rule_perf.log
+    append: yes
+    limit: 10
+    json: yes
+  keywords:
+    enabled: yes
+    filename: keyword_perf.log
+    append: yes
+  prefilter:
+    enabled: yes
+    filename: prefilter_perf.log
+    append: yes
+  rulegroups:
+    enabled: yes
+    filename: rule_group_perf.log
+    append: yes
+  packets:
+    enabled: yes
+    filename: packet_stats.log
+    append: yes
+    csv:
+      enabled: no
+      filename: packet_stats.csv
+  locks:
+    enabled: no
+    filename: lock_stats.log
+    append: yes
+  pcap-log:
+    enabled: no
+    filename: pcaplog_stats.log
+    append: yes
+
+capture:
+
+netmap:
+  - interface: default
+
+default-rule-path: /var/lib/suricata/rules
+rule-files:
+  - suricata.rules       # ET Open (suricata-update)
+  - dlp.rules            # bizning DLP qoidalarimiz
+  - local.rules          # qo'shimcha lokal qoidalar
+
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
+threshold-file: /etc/suricata/threshold.config

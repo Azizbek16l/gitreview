@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Konfiguratsiyani xavfsiz qayta yuklash (validatsiya bilan)
+set -euo pipefail
+
+step() { printf '\033[1;36m[*]\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m[✓]\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m[✗]\033[0m %s\n' "$*"; exit 1; }
+
+step "nftables sintaksisini tekshirish"
+nft -c -f /etc/nftables.conf || fail "nftables ruleset invalid"
+ok   "nftables OK"
+
+step "Suricata konfiguratsiyasini tekshirish"
+suricata -T -c /etc/suricata/suricata.yaml >/dev/null || fail "suricata config invalid"
+ok   "suricata OK"
+
+step "nftables qayta yuklash"
+systemctl reload-or-restart ngfw-firewall.service
+ok   "firewall reloaded"
+
+step "Suricata qoidalarini yangilash (SIGUSR2)"
+systemctl reload ngfw-ips.service
+ok   "ips reloaded"
+
+ok "Barcha servislar muvaffaqiyatli yangilandi."

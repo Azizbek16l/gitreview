@@ -1,0 +1,23 @@
+# NGFW Identity Agent konfiguratsiyasi
+# /etc/ngfw/id-agent.yaml
+
+listen: 0.0.0.0
+acct_port: 1813
+
+# RADIUS clients (odatda switch/WLC)
+clients:
+  10.10.99.10: "strong-shared-secret-switch01"
+  10.10.99.11: "strong-shared-secret-wlc01"
+
+# AD/RADIUS atributidan guruh IDga xaritalash.
+# Filter-Id yoki Class atributida shu qiymatlardan biri kelsa — ushbu mark
+# foydalanuvchining IP'siga biriktiriladi.
+group_map:
+  admin:    100
+  it:       101
+  finance:  102
+  hr:       103
+  sales:    104
+  guest:    200
+
+default_group: 200   # mos kelmasa — guest

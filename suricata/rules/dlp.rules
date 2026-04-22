@@ -1,0 +1,201 @@
+# NGFW DLP qoidalari — sensitive ma'lumotning tarqi chiqib ketishini aniqlaydi
+# va IPS inline rejimida bloklaydi (drop action).
+#
+# SID diapazoni: 9000000-9099999 (DLP lokal)
+#
+# Rev policy: har bir qoidada rev:1, o'zgartirishda oshiring.
+#
+# Eslatma: TLS ichida (HTTPS) ko'rinmaydi — TLS bump yoqilgan bo'lsa ishlaydi.
+#          HTTP, FTP, SMTP, plain SMB uchun to'liq ishlaydi.
+
+# ============================================================================
+# 1. CREDIT CARD (PAN) — PCI DSS buzilishini oldini olish
+# ============================================================================
+# Visa: 4xxx, MasterCard: 5[1-5]xx / 2[2-7]xx, Amex: 3[47]xx, Discover: 6xxx
+# PCRE ichida Luhn tekshirmaymiz (Suricata PCRE cheklangan), lekin
+# keyword + format birgalikda false-positive'ni kamaytiradi.
+
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PAN (Credit Card) in HTTP request body"; \
+    flow:established,to_server; http.request_body; \
+    pcre:"/\b(?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|3[47]\d{2}|6(?:011|5\d{2}))[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b/"; \
+    classtype:data-leak; priority:1; sid:9000001; rev:1;)
+
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PAN (Credit Card) in HTTP URI (GET)"; \
+    flow:established,to_server; http.uri; \
+    pcre:"/(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}/"; \
+    classtype:data-leak; priority:1; sid:9000002; rev:1;)
+
+drop smtp any any -> $EXTERNAL_NET any (msg:"DLP PAN (Credit Card) in outbound email"; \
+    flow:established,to_server; \
+    pcre:"/\b(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b/"; \
+    classtype:data-leak; priority:1; sid:9000003; rev:1;)
+
+# ============================================================================
+# 2. PII — pasport, INN, JMB (shaxsiy ma'lumotlar)
+# ============================================================================
+# O'zbekiston INN — 9 raqam
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PII: Uzbek INN (9-digit) exposure"; \
+    flow:established,to_server; http.request_body; \
+    content:"INN"; nocase; \
+    pcre:"/\bINN[\s:=]*\d{9}\b/i"; \
+    classtype:pii-leak; priority:2; sid:9000010; rev:1;)
+
+# O'zbekiston pasport seriyasi: AA1234567
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PII: Uzbek passport number"; \
+    flow:established,to_server; http.request_body; \
+    pcre:"/\b[A-Z]{2}\d{7}\b/"; \
+    classtype:pii-leak; priority:2; sid:9000011; rev:1;)
+
+# US SSN: XXX-XX-XXXX
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PII: US SSN"; \
+    flow:established,to_server; http.request_body; \
+    pcre:"/\b\d{3}-\d{2}-\d{4}\b/"; \
+    classtype:pii-leak; priority:2; sid:9000012; rev:1;)
+
+# IBAN (European bank accounts)
+drop http any any -> $EXTERNAL_NET any (msg:"DLP PII: IBAN exposure"; \
+    flow:established,to_server; http.request_body; \
+    pcre:"/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/"; \
+    classtype:pii-leak; priority:2; sid:9000013; rev:1;)
+
+# ============================================================================
+# 3. API KEYS / TOKENS / SECRETS
+# ============================================================================
+# AWS Access Key ID
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: AWS Access Key ID"; \
+    flow:established,to_server; \
+    pcre:"/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000020; rev:1;)
+
+# AWS Secret Access Key (40 char base64-like)
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: AWS Secret Key pattern"; \
+    flow:established,to_server; \
+    content:"aws_secret"; nocase; \
+    pcre:"/aws_secret[_a-z]*\s*[=:]\s*['\"]?[A-Za-z0-9\/+=]{40}/i"; \
+    classtype:secret-leak; priority:1; sid:9000021; rev:1;)
+
+# Google Cloud / Firebase API key
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: Google API Key"; \
+    flow:established,to_server; \
+    pcre:"/\bAIza[0-9A-Za-z_\-]{35}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000022; rev:1;)
+
+# Slack token
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: Slack API Token"; \
+    flow:established,to_server; \
+    pcre:"/\bxox[baprs]-[0-9A-Za-z\-]{10,72}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000023; rev:1;)
+
+# GitHub PAT (personal access token)
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: GitHub Personal Access Token"; \
+    flow:established,to_server; \
+    pcre:"/\bghp_[A-Za-z0-9]{36}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000024; rev:1;)
+
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: GitHub Fine-grained Token"; \
+    flow:established,to_server; \
+    pcre:"/\bgithub_pat_[A-Za-z0-9_]{82}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000025; rev:1;)
+
+# Stripe keys
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: Stripe Secret Key"; \
+    flow:established,to_server; \
+    pcre:"/\b(?:sk|rk)_live_[0-9a-zA-Z]{24,}\b/"; \
+    classtype:secret-leak; priority:1; sid:9000026; rev:1;)
+
+# Azure storage connection string
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: Azure Storage Connection"; \
+    flow:established,to_server; \
+    content:"AccountKey="; nocase; \
+    content:"DefaultEndpointsProtocol="; nocase; distance:0; within:200; \
+    classtype:secret-leak; priority:1; sid:9000027; rev:1;)
+
+# JWT (header.payload.signature) — juda keng, faqat "Bearer eyJ" bilan cheklaymiz
+drop http any any -> $EXTERNAL_NET any (msg:"DLP Secret: JWT in Authorization header"; \
+    flow:established,to_server; http.header; \
+    content:"Authorization|3a 20|Bearer eyJ"; \
+    classtype:secret-leak; priority:2; sid:9000028; rev:1;)
+
+# Generic "password=" / "api_key=" form leak
+drop http any any -> $EXTERNAL_NET any (msg:"DLP Secret: plaintext password/api_key in POST body"; \
+    flow:established,to_server; http.request_body; \
+    pcre:"/\b(?:password|passwd|api[_\-]?key|secret|token)\s*[=:]\s*['\"]?[A-Za-z0-9!@#$%^&*_\-]{8,}/i"; \
+    classtype:secret-leak; priority:2; sid:9000029; rev:1;)
+
+# ============================================================================
+# 4. PRIVATE KEYS (PEM)
+# ============================================================================
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: RSA Private Key leak"; \
+    flow:established,to_server; \
+    content:"-----BEGIN RSA PRIVATE KEY-----"; \
+    classtype:secret-leak; priority:1; sid:9000030; rev:1;)
+
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: OpenSSH Private Key leak"; \
+    flow:established,to_server; \
+    content:"-----BEGIN OPENSSH PRIVATE KEY-----"; \
+    classtype:secret-leak; priority:1; sid:9000031; rev:1;)
+
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: PGP Private Key leak"; \
+    flow:established,to_server; \
+    content:"-----BEGIN PGP PRIVATE KEY BLOCK-----"; \
+    classtype:secret-leak; priority:1; sid:9000032; rev:1;)
+
+drop tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"DLP Secret: EC Private Key leak"; \
+    flow:established,to_server; \
+    content:"-----BEGIN EC PRIVATE KEY-----"; \
+    classtype:secret-leak; priority:1; sid:9000033; rev:1;)
+
+# ============================================================================
+# 5. CONFIDENTIAL MARKERS — hujjatlarda "CONFIDENTIAL" klasslama
+# ============================================================================
+alert http any any -> $EXTERNAL_NET any (msg:"DLP Policy: CONFIDENTIAL keyword upload"; \
+    flow:established,to_server; http.request_body; \
+    content:"CONFIDENTIAL"; nocase; \
+    classtype:policy-violation; priority:3; sid:9000040; rev:1;)
+
+alert smtp any any -> $EXTERNAL_NET any (msg:"DLP Policy: CONFIDENTIAL in outbound email"; \
+    flow:established,to_server; \
+    content:"CONFIDENTIAL"; nocase; \
+    classtype:policy-violation; priority:3; sid:9000041; rev:1;)
+
+# ============================================================================
+# 6. FAYL YUKLASH — forbidden upload channels
+# ============================================================================
+# Telegram Bot API upload
+drop http any any -> $EXTERNAL_NET any (msg:"DLP Channel: Telegram Bot sendDocument"; \
+    flow:established,to_server; http.uri; \
+    content:"/bot"; startswith; content:"/sendDocument"; distance:0; \
+    classtype:policy-violation; priority:2; sid:9000050; rev:1;)
+
+# WeTransfer API
+drop http any any -> $EXTERNAL_NET any (msg:"DLP Channel: WeTransfer upload"; \
+    flow:established,to_server; http.host; \
+    content:"wetransfer.com"; \
+    classtype:policy-violation; priority:3; sid:9000051; rev:1;)
+
+# File.io / transfer.sh
+drop http any any -> $EXTERNAL_NET any (msg:"DLP Channel: Anonymous file-sharing (file.io/transfer.sh)"; \
+    flow:established,to_server; http.host; \
+    pcre:"/(?:file\.io|transfer\.sh|anonfiles\.com|bayfiles\.com)/i"; \
+    classtype:policy-violation; priority:3; sid:9000052; rev:1;)
+
+# TLS SNI — HTTPS fayl-ulashish xizmatlari
+drop tls any any -> $EXTERNAL_NET any (msg:"DLP Channel: HTTPS to anonymous file-sharing (SNI)"; \
+    flow:established,to_server; tls.sni; \
+    pcre:"/(?:^|\.)(?:wetransfer\.com|file\.io|transfer\.sh|anonfiles\.com|mega\.nz|megaupload\.com)$/i"; \
+    classtype:policy-violation; priority:3; sid:9000053; rev:1;)
+
+# ============================================================================
+# 7. DATABASE DUMP patternlari — "INSERT INTO ... VALUES"
+# ============================================================================
+alert http any any -> $EXTERNAL_NET any (msg:"DLP Policy: SQL dump in HTTP body (INSERT INTO)"; \
+    flow:established,to_server; http.request_body; \
+    content:"INSERT INTO"; nocase; \
+    content:"VALUES"; nocase; distance:0; within:200; \
+    classtype:data-leak; priority:2; sid:9000060; rev:1;)
+
+# mysqldump file headers
+alert http any any -> $EXTERNAL_NET any (msg:"DLP Policy: mysqldump output in HTTP body"; \
+    flow:established,to_server; http.request_body; \
+    content:"-- MySQL dump"; nocase; \
+    classtype:data-leak; priority:2; sid:9000061; rev:1;)

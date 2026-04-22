@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Top-N IPS ogohlantirishlar (eve.json dan)
+set -euo pipefail
+
+N=${1:-20}
+LOG=${EVE_LOG:-/var/log/suricata/eve.json}
+
+[[ -f "$LOG" ]] || { echo "EVE log topilmadi: $LOG"; exit 1; }
+
+echo "─── Top ${N} signatures (last 10k events) ───"
+tail -10000 "$LOG" \
+    | jq -r 'select(.event_type=="alert") | .alert.signature' 2>/dev/null \
+    | sort | uniq -c | sort -nr | head -"$N"
+
+echo
+echo "─── Top ${N} source IPs ───"
+tail -10000 "$LOG" \
+    | jq -r 'select(.event_type=="alert") | .src_ip' 2>/dev/null \
+    | sort | uniq -c | sort -nr | head -"$N"

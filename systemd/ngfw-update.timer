@@ -1,0 +1,10 @@
+[Unit]
+Description=NGFW — kunlik qoidalar va GeoIP yangilanishi
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Konfiguratsiya backup — tar.gz (encrypt'siz, sizning policy'ga ko'ra GPG qo'shing)
+set -euo pipefail
+
+DEST=${1:-/var/backups/ngfw}
+mkdir -p "$DEST"
+
+TS=$(date +%Y%m%d-%H%M%S)
+ARCH="$DEST/ngfw-backup-${TS}.tar.gz"
+
+tar -czf "$ARCH" \
+    --exclude='*.log' \
+    /etc/nftables.conf \
+    /etc/nftables.d \
+    /etc/suricata \
+    /etc/ngfw \
+    /etc/netplan \
+    /etc/systemd/system/ngfw-*.service \
+    /etc/systemd/system/ngfw-*.timer \
+    2>/dev/null || true
+
+echo "Backup: $ARCH"
+ls -lh "$ARCH"
+
+# Eski backup'lardan 30 kundan oldingilarini o'chiramiz
+find "$DEST" -name 'ngfw-backup-*.tar.gz' -mtime +30 -delete

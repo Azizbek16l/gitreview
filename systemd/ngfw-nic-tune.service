@@ -1,0 +1,12 @@
+[Unit]
+Description=NGFW — Hyper-V/VMware vNIC offload disable (IPS inline)
+After=network-pre.target
+Before=ngfw-ips.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ngfw-nic-tune
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

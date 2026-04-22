@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Qora ro'yxatdan IPni olib tashlash
+set -euo pipefail
+
+IP=${1:-}
+[[ -z "$IP" ]] && { echo "Usage: $0 <ip>"; exit 1; }
+
+if [[ "$IP" == *:* ]]; then
+    nft delete element inet ngfw blacklist6 "{ $IP }" 2>/dev/null || true
+else
+    nft delete element inet ngfw blacklist4 "{ $IP }" 2>/dev/null || true
+    nft delete element inet ngfw ssh_bans   "{ $IP }" 2>/dev/null || true
+    nft delete element inet ngfw scanners   "{ $IP }" 2>/dev/null || true
+fi
+
+logger -t ngfw-block "manual unblock ${IP}"
+echo "Unblocked ${IP}"

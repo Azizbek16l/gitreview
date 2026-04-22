@@ -1,0 +1,19 @@
+# Splice — TLS bump qilinmaydigan domenlar (passthrough)
+# PCI/banking, medical, hukumat portalari, sertifikat-pinning qilingan ilovalar
+.bank.uz
+.cbu.uz
+.gov.uz
+.soliq.uz
+.egov.uz
+.paypal.com
+.uzcard.uz
+.humo.uz
+.visa.com
+.mastercard.com
+.apple.com
+.icloud.com
+.googleapis.com
+.dropboxapi.com
+.windowsupdate.com
+.microsoft.com
+.update.microsoft.com
